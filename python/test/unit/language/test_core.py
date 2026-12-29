@@ -7929,6 +7929,68 @@ def test_propagate_nan(dtype, propagate_nan, func, device):
 
 
 # -----------------------
+# test builtin min/max
+# -----------------------
+
+
+@pytest.mark.interpreter
+def test_builtin_min_max_scalar_promotion(device):
+
+    @triton.jit
+    def kernel(X, Y, Out):
+        x = tl.load(X)
+        lo = tl.load(Y)
+        hi = tl.load(Y + 1)
+        # The uint8 operand is selected each time, but the result is int32.
+        tl.store(Out, max(x, lo) + 100)
+        tl.store(Out + 1, min(x, hi) + 100)
+        tl.store(Out + 2, max(lo, x, lo) + 100)
+
+    x = torch.tensor([200], dtype=torch.uint8, device=device)
+    y = torch.tensor([3, 250], dtype=torch.int32, device=device)
+    out = torch.zeros((3, ), dtype=torch.int32, device=device)
+    kernel[(1, )](x, y, out)
+    assert out.tolist() == [300, 300, 300]
+
+
+@pytest.mark.interpreter
+def test_builtin_min_max_scalar_nan(device):
+
+    @triton.jit
+    def kernel(X, Out):
+        nan = tl.load(X)
+        one = tl.load(X + 1)
+        tl.store(Out, max(nan, one))
+        tl.store(Out + 1, min(nan, one))
+        tl.store(Out + 2, max(nan, one, 2.0))
+        tl.store(Out + 3, min(nan, one, 2.0))
+
+    x = torch.tensor([torch.nan, 1.0], dtype=torch.float32, device=device)
+    out = torch.zeros((4, ), dtype=torch.float32, device=device)
+    kernel[(1, )](x, out)
+    assert out.tolist() == [1.0, 1.0, 2.0, 1.0]
+
+
+@pytest.mark.interpreter
+@pytest.mark.filterwarnings("ignore:builtin (min|max) on non-scalar tensor values is deprecated")
+def test_builtin_min_max_block(device):
+
+    @triton.jit
+    def kernel(X, Y, Out):
+        offsets = tl.arange(0, 4)
+        x = tl.load(X + offsets)
+        y = tl.load(Y + offsets)
+        tl.store(Out + offsets, max(x, 0))
+        tl.store(Out + 4 + offsets, min(x, y))
+
+    x = torch.tensor([-3, 5, -1, 7], dtype=torch.int32, device=device)
+    y = torch.tensor([2, 2, 2, 2], dtype=torch.int32, device=device)
+    out = torch.zeros((8, ), dtype=torch.int32, device=device)
+    kernel[(1, )](x, y, out)
+    assert out.tolist() == [0, 5, 0, 7, -3, 2, -1, 2]
+
+
+# -----------------------
 # test clamp
 # -----------------------
 

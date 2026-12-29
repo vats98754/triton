@@ -1614,7 +1614,26 @@ class _InterpreterComparison:
         return result
 
 
+def _interpreter_builtin(fn):
+    # The compiler resolves builtin min and max to their Triton counterparts
+    # unless the kernel's scope rebinds the names.
+    if fn is min:
+        fn = tl.core.builtin_min
+    elif fn is max:
+        fn = tl.core.builtin_max
+    else:
+        return fn
+    return lambda *args, **kwargs: tl.core._unwrap_if_constexpr(fn(*args, **kwargs, _semantic=interpreter_semantic))
+
+
 class ASTTransformer(ast.NodeTransformer):
+
+    def visit_Call(self, node):
+        node = self.generic_visit(node)
+        if isinstance(node.func, ast.Name) and node.func.id in ("min", "max"):
+            node.func = ast.Call(func=ast.Name(id="_interpreter_builtin", ctx=ast.Load()), args=[node.func],
+                                 keywords=[])
+        return node
 
     def visit_Compare(self, node):
         node = self.generic_visit(node)
